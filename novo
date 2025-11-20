@@ -1,0 +1,87 @@
+import pytesseract
+import cv2
+import re
+from PIL import Image
+import io
+
+# Valores de referência estilo Peter Attia
+REF_VALUES = {
+    "Glicose": (0, 85),
+    "HbA1c": (0, 5.2),
+    "Insulina": (0, 10),
+    "HOMA‑IR": (0, 1.0),
+    "TG/HDL": (0, 1.5),
+    "ApoB": (0, 60),
+    "LDL": (0, 80),
+    "PCRus": (0, 1.0),
+    "Homocisteína": (0, 10),
+    "Lp(a)": (0, 30),
+    "PSA": (0, 4.0),
+    "Ferritina": (0, 150)
+}
+
+def extrair_exames_da_imagem(imagem_bytes):
+    # imagem_bytes é o arquivo enviado
+    image = Image.open(io.BytesIO(imagem_bytes))
+    img = cv2.cvtColor(cv2.imread(io.BytesIO(imagem_bytes)), cv2.COLOR_BGR2RGB)
+    texto = pytesseract.image_to_string(image)
+    resultados = {}
+    for exame, (min_val, max_val) in REF_VALUES.items():
+        padrao = re.compile(rf"{exame}.*?(\d+\.?\d*)", re.IGNORECASE)
+        encontrado = padrao.search(texto)
+        if encontrado:
+            valor = float(encontrado.group(1))
+            status = "✅ Ideal" if valor <= max_val else "⚠️ Acima do ideal"
+            resultados[exame] = {"valor": valor, "status": status}
+    return resultados
+
+
+import streamlit as st
+from utils import extrair_exames_da_imagem
+import qrcode
+import base64
+from io import BytesIO
+
+st.set_page_config(page_title="App Médico Attia PRO", layout="wide")
+
+st.sidebar.title("Navegação")
+pagina = st.sidebar.radio("Escolha a área", ("🧬 Metabólico", "❤️ Cardiovascular", "🧠 Neurodegenerativo", "🔬 Câncer"))
+
+st.title(f"Área selecionada: {pagina}")
+
+uploaded_file = st.file_uploader("📸 Faça upload da foto do exame", type=["jpg", "jpeg", "png"])
+
+if uploaded_file:
+    exames = extrair_exames_da_imagem(uploaded_file.read())
+    if exames:
+        st.subheader("📊 Resultados Extraídos:")
+        for exame, dados in exames.items():
+            # filtrar por área selecionada
+            if pagina == "🧬 Metabólico" and exame in ["Glicose", "HbA1c", "Insulina", "HOMA‑IR", "TG/HDL"]:
+                st.write(f"- **{exame}**: {dados['valor']} → {dados['status']}")
+            if pagina == "❤️ Cardiovascular" and exame in ["ApoB", "LDL", "PCRus", "Lp(a)"]:
+                st.write(f"- **{exame}**: {dados['valor']} → {dados['status']}")
+            if pagina == "🧠 Neurodegenerativo" and exame in ["Homocisteína", "B12", "PCRus"]:
+                st.write(f"- **{exame}**: {dados['valor']} → {dados['status']}")
+            if pagina == "🔬 Câncer" and exame in ["PSA", "Ferritina"]:
+                st.write(f"- **{exame}**: {dados['valor']} → {dados['status']}")
+    else:
+        st.warning("Nenhum exame reconhecido. Verifique a qualidade da imagem.")
+
+st.markdown("---")
+
+# Gerar QR code para facilitar no celular
+app_url = st.secrets.get("APP_URL", "https://seuapp.streamlit.app/")
+qr = qrcode.make(app_url)
+buf = BytesIO()
+qr.save(buf)
+buf.seek(0)
+img_b64 = base64.b64encode(buf.read()).decode("utf-8")
+st.image(f"data:image/png;base64,{img_b64}", caption="Escaneie este QR code no celular para abrir o app")
+
+
+streamlit
+pytesseract
+Pillow
+opencv-python
+qrcode
